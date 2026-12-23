@@ -6,6 +6,7 @@ const {
   getMyListings,
   createListing,
   deleteListing,
+  repostListing,
   claimListing,
   cancelClaim,
   verifyPickup,
@@ -15,6 +16,7 @@ const {
   getMessages,
   sendMessage,
   getNotifications,
+  analyzeFood,
 } = require('../controllers/listingController');
 const { protect } = require('../middleware/auth');
 const upload = require('../middleware/upload');
@@ -26,8 +28,10 @@ router.get('/highlights', getCommunityHighlights);
 router.get('/notifications', protect, getNotifications);
 router.get('/', getAvailableListings);
 router.get('/my', protect, getMyListings);
+router.post('/analyze-food', protect, upload.single('image'), analyzeFood);
 router.post('/', protect, upload.single('image'), createListing);
 router.delete('/:id', protect, deleteListing);
+router.patch('/:id/repost', protect, repostListing);
 router.patch('/:id/claim', protect, claimListing);
 router.patch('/:id/cancel-claim', protect, cancelClaim);
 router.patch('/:id/pickup', protect, verifyPickup);

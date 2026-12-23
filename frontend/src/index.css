@@ -266,6 +266,33 @@ body {
   margin-top: 4px;
 }
 
+.impact-metrics-section {
+  margin: 28px 0;
+}
+
+.impact-metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.impact-metric-card {
+  background: linear-gradient(135deg, #ffffff, #f0fdf4);
+}
+
+.impact-formula-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .impact-metrics-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* How section */
 .how-section {
   padding: 36px 0 72px;
@@ -695,8 +722,9 @@ body {
 }
 
 .badge-expired {
-  background: #f1f5f9;
-  color: #475569;
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
 }
 
 .food-meta {
@@ -1480,6 +1508,64 @@ body {
   font-weight: 800;
 }
 
+.expiring-soon-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #f59e0b;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.food-card.urgent-card {
+  border: 2px solid #f59e0b;
+  box-shadow: 0 8px 22px rgba(245, 158, 11, 0.16);
+}
+
+.countdown-text {
+  color: #b45309;
+  font-weight: 700;
+}
+
+.expired-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+}
+
+.expired-note {
+  color: #991b1b;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 0 13px;
+  border: 1px solid #f59e0b;
+  border-radius: 999px;
+  background: #fffbeb;
+  color: #92400e;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.filter-chip.active {
+  background: #f59e0b;
+  color: #ffffff;
+}
+
 .mini-emblem-pill {
   display: inline-flex;
   align-items: center;
@@ -1623,6 +1709,47 @@ body {
 
 .profile-section {
   margin-top: 32px;
+}
+
+.certificate-verification-section {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.certificate-verification-section p {
+  margin: 6px 0 12px;
+  color: var(--muted);
+}
+
+.certificate-id-display {
+  display: inline-block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  color: #15803d;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.certificate-qr-card {
+  padding: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+@media (max-width: 720px) {
+  .certificate-verification-section {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 
 .badges-grid {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, MapPin, Star, Trash2, CheckCircle2, Phone, Send, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api, { getImageUrl } from '../api/axios';
@@ -6,8 +6,37 @@ import { useAuth } from '../context/AuthContext';
 import ImageModal from '../components/ImageModal';
 import ChatModal from '../components/ChatModal';
 import BadgeEmblem from '../components/BadgeEmblem';
+import ImpactMetricsStrip from '../components/ImpactMetricsStrip';
 import { getHighestBadge } from '../utils/badges';
 import { getUnreadChatCount, markChatSeen } from '../utils/chatUnread';
+import { formatCountdown, isExpiringSoon } from '../utils/countdown';
+
+const toDateTimeLocal = (date) => {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return localDate.toISOString().slice(0, 16);
+};
+
+const getInitialForm = (city = '') => {
+  const now = new Date();
+  const bestBefore = new Date(now.getTime() + 3 * 60 * 60 * 1000);
+
+  return {
+    title: '',
+    category: 'Veg',
+    servings: '',
+    quantity: '',
+    cookedAt: toDateTimeLocal(now),
+    bestBefore: toDateTimeLocal(bestBefore),
+    area: '',
+    city,
+    address: '',
+    lat: '',
+    lng: '',
+    freshlyCooked: false,
+    hygienicStorage: false,
+    noSpoilage: false,
+  };
+};
 
 export default function DonorDashboard() {
   const { user } = useAuth();
@@ -18,26 +47,15 @@ export default function DonorDashboard() {
   const [message, setMessage] = useState({ type: '', text: '' });
 
   // Form state
-  const [form, setForm] = useState({
-    title: '',
-    category: 'Veg',
-    servings: '',
-    quantity: '',
-    cookedAt: '',
-    bestBefore: '',
-    area: '',
-    city: user?.city || '',
-    address: '',
-    lat: '',
-    lng: '',
-    freshlyCooked: false,
-    hygienicStorage: false,
-    noSpoilage: false,
-  });
+  const [form, setForm] = useState(() => getInitialForm(user?.city || ''));
   const [imageFile, setImageFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [gpsStatus, setGpsStatus] = useState('');
+  const [analyzingFood, setAnalyzingFood] = useState(false);
+  const [foodDetectionStatus, setFoodDetectionStatus] = useState('');
+  const analysisRequestIdRef = useRef(0);
+  const [now, setNow] = useState(Date.now());
 
   // Rating state per listing
   const [ratingInputs, setRatingInputs] = useState({});
@@ -59,6 +77,11 @@ export default function DonorDashboard() {
     fetchMyDonations();
   }, []);
 
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   const handleUseLocation = () => {
     if (!navigator.geolocation) {
       setGpsStatus('Geolocation is not supported by your browser.');
@@ -66,13 +89,57 @@ export default function DonorDashboard() {
     }
     setGpsStatus('Fetching GPS coordinates...');
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
+        const lat = pos.coords.latitude.toFixed(6);
+        const lng = pos.coords.longitude.toFixed(6);
         setForm((prev) => ({
           ...prev,
-          lat: pos.coords.latitude.toFixed(6),
-          lng: pos.coords.longitude.toFixed(6),
+          lat,
+          lng,
         }));
-        setGpsStatus('GPS location attached!');
+        setGpsStatus('Finding pickup address...');
+
+        try {
+          const response = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+              lat
+            )}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`,
+            { headers: { Accept: 'application/json' } }
+          );
+          if (!response.ok) {
+            throw new Error('Reverse geocoding failed');
+          }
+
+          const data = await response.json();
+          const address = data.address || {};
+          const area =
+            address.suburb ||
+            address.neighbourhood ||
+            address.quarter ||
+            address.village ||
+            address.town ||
+            address.city_district ||
+            address.municipality ||
+            address.hamlet ||
+            '';
+          const city =
+            address.city ||
+            address.town ||
+            address.village ||
+            address.municipality ||
+            address.county ||
+            '';
+
+          setForm((prev) => ({
+            ...prev,
+            area: area || prev.area,
+            city: city || prev.city,
+            address: data.display_name || prev.address,
+          }));
+          setGpsStatus('GPS location and address attached!');
+        } catch {
+          setGpsStatus('GPS attached, but address lookup failed. Please enter the address manually.');
+        }
       },
       () => {
         setGpsStatus('Location permission denied. Area & City will be used instead.');
@@ -85,6 +152,35 @@ export default function DonorDashboard() {
     if (file) {
       setImageFile(file);
       setPreviewUrl(URL.createObjectURL(file));
+
+      const requestId = ++analysisRequestIdRef.current;
+      setAnalyzingFood(true);
+      setFoodDetectionStatus('');
+
+      const fd = new FormData();
+      fd.append('image', file);
+      api
+        .post('/listings/analyze-food', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        .then(({ data }) => {
+          if (requestId !== analysisRequestIdRef.current) return;
+          setForm((prev) => ({
+            ...prev,
+            title: data.title || prev.title,
+            category: data.category === 'Non-Veg' ? 'Non-Veg' : 'Veg',
+          }));
+          setFoodDetectionStatus('Food detected — you can edit the suggestions.');
+        })
+        .catch(() => {
+          if (requestId !== analysisRequestIdRef.current) return;
+          setFoodDetectionStatus('Could not detect automatically — please enter details manually.');
+        })
+        .finally(() => {
+          if (requestId === analysisRequestIdRef.current) {
+            setAnalyzingFood(false);
+          }
+        });
     }
   };
 
@@ -111,25 +207,13 @@ export default function DonorDashboard() {
 
       setMessage({ type: 'success', text: 'Surplus food posted! Volunteers nearby can now claim it.' });
       setShowForm(false);
-      setForm({
-        title: '',
-        category: 'Veg',
-        servings: '',
-        quantity: '',
-        cookedAt: '',
-        bestBefore: '',
-        area: '',
-        city: user?.city || '',
-        address: '',
-        lat: '',
-        lng: '',
-        freshlyCooked: false,
-        hygienicStorage: false,
-        noSpoilage: false,
-      });
+      setForm(getInitialForm(user?.city || ''));
       setImageFile(null);
       setPreviewUrl('');
       setGpsStatus('');
+      setFoodDetectionStatus('');
+      setAnalyzingFood(false);
+      analysisRequestIdRef.current += 1;
       fetchMyDonations();
     } catch (err) {
       setMessage({
@@ -147,6 +231,16 @@ export default function DonorDashboard() {
       setListings((prev) => prev.filter((item) => item._id !== id));
     } catch (err) {
       setMessage({ type: 'error', text: err.response?.data?.message || 'Could not delete listing.' });
+    }
+  };
+
+  const handleRepost = async (id) => {
+    try {
+      await api.patch(`/listings/${id}/repost`);
+      setMessage({ type: 'success', text: 'Listing reposted with a fresh 3-hour deadline!' });
+      fetchMyDonations();
+    } catch (err) {
+      setMessage({ type: 'error', text: err.response?.data?.message || 'Could not repost listing.' });
     }
   };
 
@@ -233,6 +327,8 @@ export default function DonorDashboard() {
           <div className="stat-label">Active Posts</div>
         </div>
       </div>
+
+      <ImpactMetricsStrip mealsRescued={mealsShared} />
 
       {/* Post Surplus Food Form */}
       {showForm && (
@@ -361,11 +457,38 @@ export default function DonorDashboard() {
                 onChange={handleImageChange}
                 required
               />
+              {analyzingFood && (
+                <span style={{ marginLeft: '10px', fontSize: '0.85rem', color: '#15803d' }}>
+                  Detecting food...
+                </span>
+              )}
+              {!analyzingFood && foodDetectionStatus && (
+                <span style={{ marginLeft: '10px', fontSize: '0.85rem', color: '#64748b' }}>
+                  {foodDetectionStatus}
+                </span>
+              )}
               {previewUrl && <img src={previewUrl} alt="Food preview" className="preview-img" />}
             </div>
 
             <div className="checklist-box">
               <strong style={{ fontSize: '0.9rem' }}>Food Safety Self-Declaration *</strong>
+              <label className="check-item">
+                <input
+                  type="checkbox"
+                  checked={
+                    form.freshlyCooked && form.hygienicStorage && form.noSpoilage
+                  }
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      freshlyCooked: e.target.checked,
+                      hygienicStorage: e.target.checked,
+                      noSpoilage: e.target.checked,
+                    }))
+                  }
+                />
+                Select all safety checks
+              </label>
               <label className="check-item">
                 <input
                   type="checkbox"
@@ -425,7 +548,14 @@ export default function DonorDashboard() {
       ) : (
         <div className="cards-grid">
           {filteredListings.map((item) => (
-            <div key={item._id} className="food-card">
+            <div
+              key={item._id}
+              className={`food-card ${
+                item.status === 'Available' && isExpiringSoon(item.bestBefore, now)
+                  ? 'urgent-card'
+                  : ''
+              }`}
+            >
               <img
                 src={getImageUrl(item.imageUrl)}
                 alt={item.title}
@@ -437,9 +567,14 @@ export default function DonorDashboard() {
               <div className="food-body">
                 <div className="food-top">
                   <div className="food-title">{item.title}</div>
-                  <span className={`badge ${item.category === 'Veg' ? 'badge-veg' : 'badge-nonveg'}`}>
-                    {item.category}
-                  </span>
+                  <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                    {item.status === 'Available' && isExpiringSoon(item.bestBefore, now) && (
+                      <span className="expiring-soon-badge">Expiring Soon</span>
+                    )}
+                    <span className={`badge ${item.category === 'Veg' ? 'badge-veg' : 'badge-nonveg'}`}>
+                      {item.category}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="food-meta">
@@ -452,6 +587,11 @@ export default function DonorDashboard() {
                   <span>
                     <strong>Best Before:</strong> {new Date(item.bestBefore).toLocaleString()}
                   </span>
+                  {item.status === 'Available' && (
+                    <span className="countdown-text">
+                      {formatCountdown(item.bestBefore, now)}
+                    </span>
+                  )}
                   <span>
                     <strong>Status:</strong>{' '}
                     <span
@@ -475,6 +615,28 @@ export default function DonorDashboard() {
                   >
                     <Trash2 size={14} /> Cancel / Delete Post
                   </button>
+                )}
+
+                {item.status === 'Expired' && (
+                  <div className="expired-actions">
+                    <div className="expired-note">
+                      Unsafe to eat — divert to Compost / Biogas
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleRepost(item._id)}
+                      >
+                        Repost (+3 hrs)
+                      </button>
+                      <button
+                        className="btn btn-danger btn-sm"
+                        onClick={() => handleDelete(item._id)}
+                      >
+                        <Trash2 size={14} /> Delete
+                      </button>
+                    </div>
+                  </div>
                 )}
 
                 {item.status === 'Claimed' && item.claimedBy && (

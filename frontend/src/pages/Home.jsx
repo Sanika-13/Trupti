@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import ImpactMetricsStrip from '../components/ImpactMetricsStrip';
 
 export default function Home() {
   const { user } = useAuth();
@@ -89,6 +90,10 @@ export default function Home() {
         </div>
       </section>
 
+      <div className="container">
+        <ImpactMetricsStrip mealsRescued={stats.totalMealsRescued} />
+      </div>
+
       {/* Zero-Funds Pledge Callout */}
       <section className="container" style={{ marginBottom: '28px' }}>
         <div className="pledge-banner">
@@ -107,7 +112,7 @@ export default function Home() {
 
       <section className="how-section">
         <div className="container">
-          <h2 className="section-title">How MealBridge Works</h2>
+          <h2 className="section-title">How Trupti Works</h2>
           <div className="steps-grid">
             <div className="step-card">
               <div className="step-icon">
@@ -217,7 +222,7 @@ export default function Home() {
         <div className="container footer-dark-grid">
           <div>
             <div className="footer-dark-brand">
-              <Utensils size={20} /> MealBridge
+              <Utensils size={20} /> Trupti
             </div>
             <p className="footer-dark-desc">
               Connecting surplus food from homes, hotels, and events with nearby volunteers and
@@ -240,7 +245,7 @@ export default function Home() {
             <ul className="footer-dark-links">
               <li>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <Mail size={14} /> support@mealbridge.org
+                  <Mail size={14} /> support@trupti.org
                 </span>
               </li>
               <li>100% Zero-Funds Food Rescue</li>
@@ -250,7 +255,7 @@ export default function Home() {
 
         <div className="footer-dark-bottom">
           <div className="container">
-            Made with ❤️ for Zero Food Waste • MealBridge © {new Date().getFullYear()}
+            Made with ❤️ for Zero Food Waste • Trupti © {new Date().getFullYear()}
           </div>
         </div>
       </footer>

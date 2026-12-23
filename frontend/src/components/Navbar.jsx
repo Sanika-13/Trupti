@@ -67,7 +67,7 @@ export default function Navbar() {
       <div className="container nav-inner">
         <Link to="/" className="brand">
           <Utensils size={22} />
-          <span>MealBridge</span>
+          <span>Trupti</span>
         </Link>
 
         <div className="nav-links">

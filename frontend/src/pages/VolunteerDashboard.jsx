@@ -7,8 +7,10 @@ import ImageModal from '../components/ImageModal';
 import ChatModal from '../components/ChatModal';
 import FoodMap from '../components/FoodMap';
 import BadgeEmblem from '../components/BadgeEmblem';
+import ImpactMetricsStrip from '../components/ImpactMetricsStrip';
 import { getHighestBadge } from '../utils/badges';
 import { getUnreadChatCount, markChatSeen } from '../utils/chatUnread';
+import { formatCountdown, isExpiringSoon } from '../utils/countdown';
 
 export default function VolunteerDashboard() {
   const { user } = useAuth();
@@ -25,6 +27,8 @@ export default function VolunteerDashboard() {
   const [cityFilter, setCityFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [coords, setCoords] = useState(null);
+  const [expiringSoonOnly, setExpiringSoonOnly] = useState(false);
+  const [now, setNow] = useState(Date.now());
 
   // Per-card PIN & rating inputs
   const [pinInputs, setPinInputs] = useState({});
@@ -71,6 +75,11 @@ export default function VolunteerDashboard() {
       active = false;
     };
   }, [categoryFilter]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const handleFindNearest = () => {
     if (!navigator.geolocation) {
@@ -160,26 +169,15 @@ export default function VolunteerDashboard() {
     }
   };
 
-  const formatRemaining = (bestBefore) => {
-    const diffMs = new Date(bestBefore) - new Date();
-    if (diffMs <= 0) return 'Expired';
-    const mins = Math.floor(diffMs / 60000);
-    const hrs = Math.floor(mins / 60);
-    if (hrs > 0) return `${hrs}h ${mins % 60}m left`;
-    return `${mins}m left`;
-  };
-
-  const isUrgent = (bestBefore) => {
-    const diffMs = new Date(bestBefore) - new Date();
-    return diffMs > 0 && diffMs <= 2 * 60 * 60 * 1000;
-  };
-
   const pickupsCompleted = myPickups.filter((p) => p.status === 'Delivered').length;
   const mealsDelivered = myPickups
     .filter((p) => p.status === 'Delivered')
     .reduce((sum, p) => sum + (p.servings || 0), 0);
   const activeClaims = myPickups.filter((p) => ['Claimed', 'Picked Up'].includes(p.status)).length;
   const volunteerBadge = getHighestBadge('volunteer', pickupsCompleted);
+  const filteredAvailable = expiringSoonOnly
+    ? available.filter((item) => isExpiringSoon(item.bestBefore, now))
+    : available;
 
   const filteredPickups =
     pickupFilter === 'All'
@@ -236,6 +234,8 @@ export default function VolunteerDashboard() {
         </div>
       </div>
 
+      <ImpactMetricsStrip mealsRescued={mealsDelivered} />
+
       <div className="tabs">
         <button
           className={`tab-btn ${activeTab === 'available' ? 'active' : ''}`}
@@ -276,6 +276,14 @@ export default function VolunteerDashboard() {
               <MapPin size={15} /> Nearest to Me
             </button>
 
+            <button
+              type="button"
+              className={`filter-chip ${expiringSoonOnly ? 'active' : ''}`}
+              onClick={() => setExpiringSoonOnly((prev) => !prev)}
+            >
+              <Flame size={14} /> Expiring Soon
+            </button>
+
             <div className="view-toggle">
               <button
                 type="button"
@@ -297,7 +305,7 @@ export default function VolunteerDashboard() {
           {coords && (
             <div className="gps-indicator">
               <MapPin size={15} />
-              <span>Showing listings sorted by distance from your location</span>
+              <span>Showing distance from your location</span>
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
@@ -314,16 +322,19 @@ export default function VolunteerDashboard() {
 
           {loading ? (
             <p>Loading nearby food...</p>
-          ) : available.length === 0 ? (
+          ) : filteredAvailable.length === 0 ? (
             <div className="empty-state">
               No available surplus food right now. Check back soon or clear filters!
             </div>
           ) : viewMode === 'map' ? (
-            <FoodMap listings={available} userCoords={coords} onClaim={handleClaim} />
+            <FoodMap listings={filteredAvailable} userCoords={coords} onClaim={handleClaim} />
           ) : (
             <div className="cards-grid">
-              {available.map((item) => (
-                <div key={item._id} className="food-card">
+              {filteredAvailable.map((item) => (
+                <div
+                  key={item._id}
+                  className={`food-card ${isExpiringSoon(item.bestBefore, now) ? 'urgent-card' : ''}`}
+                >
                   <img
                     src={getImageUrl(item.imageUrl)}
                     alt={item.title}
@@ -336,9 +347,9 @@ export default function VolunteerDashboard() {
                     <div className="food-top">
                       <div className="food-title">{item.title}</div>
                       <div style={{ display: 'flex', gap: '5px', alignItems: 'center', flexWrap: 'wrap' }}>
-                        {isUrgent(item.bestBefore) && (
-                          <span className="urgent-badge">
-                            <Flame size={12} /> Urgent
+                        {isExpiringSoon(item.bestBefore, now) && (
+                          <span className="expiring-soon-badge">
+                            <Flame size={12} /> Expiring Soon
                           </span>
                         )}
                         <span
@@ -364,7 +375,7 @@ export default function VolunteerDashboard() {
                       </span>
                       <span>
                         <Clock size={13} style={{ display: 'inline' }} />{' '}
-                        {formatRemaining(item.bestBefore)}
+                        {formatCountdown(item.bestBefore, now)}
                       </span>
                       <span>
                         <strong>Donor:</strong> {item.donor?.name}{' '}

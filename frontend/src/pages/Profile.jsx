@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin, Building2, Calendar, Star, Lock, CheckCircle2, ArrowLeft, Sparkles, Download } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { getRoleBadges, getHighestBadge } from '../utils/badges';
 import BadgeEmblem from '../components/BadgeEmblem';
+import { getCertificateId } from '../utils/certificate';
 
 export default function Profile() {
   const { user } = useAuth();
@@ -23,6 +25,13 @@ export default function Profile() {
   const completedItems = listings.filter((item) => item.status === 'Delivered');
   const completedCount = completedItems.length;
   const totalMeals = completedItems.reduce((sum, item) => sum + (item.servings || 0), 0);
+  const certificateId = getCertificateId(user);
+  const verificationPayload = JSON.stringify({
+    app: 'Trupti',
+    certificateId,
+    name: user?.name || '',
+    role: user?.role || '',
+  });
 
   const roleBadges = getRoleBadges(user?.role);
   const highestBadge = getHighestBadge(user?.role, completedCount);
@@ -70,7 +79,7 @@ export default function Profile() {
     ctx.fillStyle = '#16a34a';
     ctx.font = 'bold 26px Inter, Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('MEALBRIDGE • COMMUNITY IMPACT CERTIFICATE', 500, 105);
+    ctx.fillText('TRUPTI • COMMUNITY IMPACT CERTIFICATE', 500, 105);
 
     ctx.fillStyle = '#64748b';
     ctx.font = '18px Inter, Arial, sans-serif';
@@ -110,6 +119,10 @@ export default function Profile() {
       500,
       414
     );
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 18px Inter, Arial, sans-serif';
+    ctx.fillText(`Certificate ID: ${certificateId}`, 500, 475);
 
     // Draw actual unlocked badge emblem cleanly in bottom-right (zero overlap)
     if (highestBadge) {
@@ -182,7 +195,7 @@ export default function Profile() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `MealBridge-Impact-Certificate-${(user?.name || 'member').replace(/\s+/g, '-')}.png`;
+      link.download = `Trupti-Impact-Certificate-${(user?.name || 'member').replace(/\s+/g, '-')}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -226,6 +239,9 @@ export default function Profile() {
               <span>
                 <Calendar size={14} /> Member since {memberSince}
               </span>
+              <span>
+                <CheckCircle2 size={14} /> Certificate ID: <strong>{certificateId}</strong>
+              </span>
             </div>
           </div>
         </div>
@@ -253,11 +269,24 @@ export default function Profile() {
         </div>
       </div>
 
+      <section className="profile-section certificate-verification-section">
+        <div>
+          <h2>Certificate Verification</h2>
+          <p>
+            Scan this QR code to verify the Trupti certificate ID, member name, and role.
+          </p>
+          <div className="certificate-id-display">{certificateId}</div>
+        </div>
+        <div className="certificate-qr-card">
+          <QRCodeSVG value={verificationPayload} size={132} level="M" includeMargin />
+        </div>
+      </section>
+
       {/* Holopin-Style Badge Showcase */}
       <section className="profile-section">
         <h2 style={{ marginBottom: '6px' }}>Collectible Impact Badges</h2>
         <p style={{ color: 'var(--muted)', fontSize: '0.92rem', marginBottom: '14px' }}>
-          Complete more {isDonor ? 'donations' : 'deliveries'} to unlock every MealBridge emblem.
+          Complete more {isDonor ? 'donations' : 'deliveries'} to unlock every Trupti emblem.
         </p>
 
         {/* Next Badge Progress Bar */}

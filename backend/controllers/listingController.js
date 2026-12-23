@@ -1,3 +1,5 @@
+const fs = require('fs');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
 const FoodListing = require('../models/FoodListing');
 const User = require('../models/User');
 const { calculateDistanceKm } = require('../utils/distance');
@@ -11,6 +13,65 @@ const updateUserTrustScore = async (userId, newRating) => {
   user.trustScore = Math.round(updatedScore * 10) / 10;
   user.totalRatings = total;
   await user.save();
+};
+
+// @desc    Analyze a food photo and suggest title/category
+// @route   POST /api/listings/analyze-food
+const analyzeFood = async (req, res) => {
+  try {
+    if (req.user.role !== 'donor') {
+      return res.status(403).json({ message: 'Only donors can analyze food photos' });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ message: 'Food photo is required' });
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({ message: 'Food recognition is not configured' });
+    }
+
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash-lite' });
+    const imageBase64 = await fs.promises.readFile(req.file.path, 'base64');
+    const prompt =
+      'Identify the main cooked food shown in this image. Return only valid JSON with exactly two fields: "title" and "category". "title" should be a short, clear food name (for example "Veg Pulao" or "Chicken Biryani"). "category" must be exactly "Veg" or "Non-Veg". If the image is not clearly food or category is uncertain, use "Food Item" and "Veg".';
+
+    const result = await model.generateContent([
+      prompt,
+      {
+        inlineData: {
+          data: imageBase64,
+          mimeType: req.file.mimetype,
+        },
+      },
+    ]);
+
+    const rawText = result.response.text().trim();
+    const jsonText = rawText
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim();
+    const parsed = JSON.parse(jsonText);
+    const title =
+      typeof parsed.title === 'string' && parsed.title.trim()
+        ? parsed.title.trim().slice(0, 80)
+        : 'Food Item';
+    const category = parsed.category === 'Non-Veg' ? 'Non-Veg' : 'Veg';
+
+    res.json({ title, category });
+  } catch (error) {
+    console.error('Food analysis failed:', error.message);
+    res.status(502).json({ message: 'Unable to recognize the food photo right now' });
+  } finally {
+    if (req.file) {
+      try {
+        await fs.promises.unlink(req.file.path);
+      } catch (error) {
+        console.error('Failed to remove temporary analysis image:', error.message);
+      }
+    }
+  }
 };
 
 // @desc    Get real-time impact stats from MongoDB
@@ -158,14 +219,6 @@ const getAvailableListings = async (req, res) => {
       };
     });
 
-    if (userLat !== null && userLng !== null) {
-      sanitized.sort((a, b) => {
-        if (a.distanceKm === null) return 1;
-        if (b.distanceKm === null) return -1;
-        return a.distanceKm - b.distanceKm;
-      });
-    }
-
     res.json({ listings: sanitized });
   } catch (error) {
     res.status(500).json({ message: 'Failed to fetch listings', error: error.message });
@@ -255,6 +308,22 @@ const createListing = async (req, res) => {
 
     const cookedDate = new Date(cookedAt);
     const bestBeforeDate = new Date(bestBefore);
+    if (Number.isNaN(cookedDate.getTime()) || Number.isNaN(bestBeforeDate.getTime())) {
+      return res.status(400).json({ message: 'Cooked time and best-before time must be valid dates' });
+    }
+
+    const numericServings = Number(servings);
+    const quantityMatch = String(quantity).trim().match(/(?:^|\s)(\d+(?:\.\d+)?)(?=\s|$|\/)/);
+    const numericQuantity = quantityMatch ? Number(quantityMatch[1]) : NaN;
+    if (
+      !Number.isFinite(numericServings) ||
+      numericServings <= 0 ||
+      !Number.isFinite(numericQuantity) ||
+      numericQuantity <= 0
+    ) {
+      return res.status(400).json({ message: 'Servings and quantity must be positive numbers' });
+    }
+
     if (bestBeforeDate <= cookedDate || bestBeforeDate <= new Date()) {
       return res.status(400).json({ message: 'Best-before time must be in the future and after cooked time' });
     }
@@ -263,7 +332,7 @@ const createListing = async (req, res) => {
       donorId: req.user._id,
       title: title.trim(),
       category,
-      servings: Number(servings),
+      servings: numericServings,
       quantity: quantity.trim(),
       cookedAt: cookedDate,
       bestBefore: bestBeforeDate,
@@ -301,14 +370,50 @@ const deleteListing = async (req, res) => {
       return res.status(403).json({ message: 'Not authorized to delete this listing' });
     }
 
-    if (listing.status !== 'Available') {
-      return res.status(400).json({ message: 'Only Available listings can be deleted' });
+    if (!['Available', 'Expired'].includes(listing.status)) {
+      return res.status(400).json({ message: 'Only Available or Expired listings can be deleted' });
     }
 
     await listing.deleteOne();
     res.json({ message: 'Listing removed successfully' });
   } catch (error) {
     res.status(500).json({ message: 'Failed to delete listing', error: error.message });
+  }
+};
+
+// @desc    Repost an expired listing with a fresh 3-hour deadline
+// @route   PATCH /api/listings/:id/repost
+const repostListing = async (req, res) => {
+  try {
+    if (req.user.role !== 'donor') {
+      return res.status(403).json({ message: 'Only donors can repost expired listings' });
+    }
+
+    const updated = await FoodListing.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        donorId: req.user._id,
+        status: 'Expired',
+      },
+      {
+        $set: {
+          status: 'Available',
+          bestBefore: new Date(Date.now() + 3 * 60 * 60 * 1000),
+          claimedBy: null,
+          pickupPin: null,
+          pinShared: false,
+        },
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(400).json({ message: 'Only your expired listings can be reposted' });
+    }
+
+    res.json({ listing: updated });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to repost listing', error: error.message });
   }
 };
 
@@ -431,7 +536,11 @@ const markDelivered = async (req, res) => {
       return res.status(404).json({ message: 'Listing not found' });
     }
 
-    if (!listing.claimedBy || listing.claimedBy.toString() !== req.user._id.toString()) {
+    if (!listing.claimedBy || req.user.role !== 'volunteer') {
+      return res.status(403).json({ message: 'You have not claimed this listing' });
+    }
+
+    if (listing.claimedBy.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'You have not claimed this listing' });
     }
 
@@ -667,7 +776,7 @@ const getNotifications = async (req, res) => {
           city: { $regex: req.user.city || '', $options: 'i' },
         })
           .sort({ createdAt: -1 })
-          .limit(5),
+          .limit(10),
       ]);
 
       for (const item of myPickups) {
@@ -725,6 +834,7 @@ module.exports = {
   getMyListings,
   createListing,
   deleteListing,
+  repostListing,
   claimListing,
   cancelClaim,
   verifyPickup,
@@ -734,4 +844,5 @@ module.exports = {
   getMessages,
   sendMessage,
   getNotifications,
+  analyzeFood,
 };
